@@ -81,6 +81,18 @@ class CodesActivity : ListScreen() {
         add(MenuItem("Lock now") { lock() })
     }
 
+    /** Back leaves A9 and, as in Aegis (Settings → Aegis's settings → auto-lock, on by default),
+     *  locks the vault. Going home without Back leaves it open unless "on minimize" is set. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 && !menuSheet.isShown
+        ) {
+            val manager = A9.vaultManager(this)
+            if (manager.isAutoLockEnabled(com.beemdevelopment.aegis.Preferences.AUTO_LOCK_ON_BACK_BUTTON)) manager.lock(false)
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun lock() {
         A9.vaultManager(this).lock(true)
         startActivity(Intent(this, UnlockActivity::class.java))
