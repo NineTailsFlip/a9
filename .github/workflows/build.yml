@@ -1,0 +1,129 @@
+# A9's builds, the way every NineTailsFlip app is built (NineTailsFlip/.github's android.yml),
+# adjusted to Aegis's Groovy build. A9 is a fork, so push and tag events don't start this: run it
+# with `gh workflow run build.yml -R NineTailsFlip/a9 --ref <branch or tag>`.
+#
+# - Unit tests and a debug APK as a workflow artifact.
+# - On a tag v<versionName>: a release signed with the organization's release key, with
+#   update.json, which the phone's Settings updates A9 from.
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      APP: a9
+      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Android SDK location
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Debug APK
+        if: env.IS_RELEASE != 'true'
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        if: env.IS_RELEASE != 'true'
+        with:
+          name: a9-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+      - name: Check the tag against versionName
+        if: env.IS_RELEASE == 'true'
+        run: |
+          version="$(sed -n 's/^ *versionName "\(.*\)"/\1/p' app/build.gradle)"
+          code="$(sed -n 's/^ *versionCode \([0-9]*\).*/\1/p' app/build.gradle)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match versionName $version in app/build.gradle"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+
+      - name: Release signing key
+        if: env.IS_RELEASE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          # A release signed with anything but the one release key could never update the
+          # installed app, so there is no fallback to the debug key here.
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::No release signing key. Run scripts/setup-release-signing.sh from NineTailsFlip/.github."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
+          {
+            echo "storeFile=release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > app/keystore.properties
+
+      - name: Release APK
+        if: env.IS_RELEASE == 'true'
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk "dist/$APP-$VERSION.apk"
+          ls -la dist
+
+      - name: Publish the release
+        if: env.IS_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk \
+            --title "A9 $VERSION" \
+            --notes "A9 $VERSION: two-factor codes on 9 keys — Aegis's vault in the Nine look." \
+            --verify-tag
+
+      - name: update.json
+        if: env.IS_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          app, version, code = os.environ["APP"], os.environ["VERSION"], int(os.environ["VERSION_CODE"])
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['GITHUB_REF_NAME']}"
+          name = f"{app}-{version}.apk"
+          data = open(f"dist/{name}", "rb").read()
+          apks = [{"abi": "universal", "url": f"{base}/{name}", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}]
+          notes = f"A9 {version}: two-factor codes on 9 keys."
+          info = {"app": app, "versionCode": code, "versionName": version, "notes": notes, "apks": apks}
+          json.dump(info, open("dist/update.json", "w"), indent=2, ensure_ascii=False)
+          print(json.dumps(info, indent=2, ensure_ascii=False))
+          PY
+          gh release upload "$GITHUB_REF_NAME" dist/update.json
+
+      - name: Forget the signing key
+        if: always()
+        run: rm -f app/release.jks app/keystore.properties

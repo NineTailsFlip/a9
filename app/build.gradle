@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'com.google.protobuf'
 apply plugin: 'dagger.hilt.android.plugin'
 apply plugin: 'com.mikepenz.aboutlibraries.plugin'
@@ -12,12 +13,22 @@ def getCmdOutput = { cmd ->
     return stdout.toString().trim()
 }
 
+// A9's release signing: CI writes keystore.properties for a tagged release (NineTailsFlip's release
+// key, the same for every Nine app); without it a release build is signed with the debug key.
+def keystorePropertiesFile = file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
 def getGitHash = { -> return getCmdOutput(["git", "rev-parse", "--short", "HEAD"]) }
 def getGitBranch = { -> return getCmdOutput(["git", "rev-parse", "--abbrev-ref", "HEAD"]) }
 
+// The Java package stays Aegis's, so changes from upstream merge; the app is A9.
 def packageName = "com.beemdevelopment.aegis"
-def fileProviderAuthority = "${packageName}.fileprovider"
-def fileProviderAuthorityDebug = "${packageName}.debug.fileprovider"
+def appId = "io.github.ninetailsflip.a9"
+def fileProviderAuthority = "${appId}.fileprovider"
+def fileProviderAuthorityDebug = "${appId}.debug.fileprovider"
 
 android {
     compileSdk 36
@@ -25,11 +36,13 @@ android {
     namespace packageName
 
     defaultConfig {
-        applicationId "${packageName}"
-        minSdkVersion 23
+        applicationId "${appId}"
+        // nine-core (the Nine suite's UI) needs Android 14, like every Nine app.
+        minSdkVersion 34
         targetSdkVersion 36
-        versionCode 82
-        versionName "3.4.3"
+        // A9's own version; the Aegis it's built on is in the README.
+        versionCode 1
+        versionName "0.1.0"
         multiDexEnabled true
         buildConfigField "String", "GIT_HASH", "\"${getGitHash()}\""
         buildConfigField "String", "GIT_BRANCH", "\"${getGitBranch()}\""
@@ -67,11 +80,22 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            release {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
             manifestPlaceholders = [
-                title: "AegisDev",
+                title: "A9 dev",
                 iconName: "ic_launcher_debug",
                 fileProviderAuthority: "${fileProviderAuthorityDebug}"
             ]
@@ -80,13 +104,14 @@ android {
         }
         release {
             manifestPlaceholders = [
-                title: "Aegis",
+                title: "A9",
                 iconName: "ic_launcher",
                 fileProviderAuthority: "${fileProviderAuthority}"
             ]
             buildConfigField("String", "FILE_PROVIDER_AUTHORITY", "\"${fileProviderAuthority}\"")
             resValue "bool", "pref_secure_screen_default", "true"
 
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -115,6 +140,10 @@ android {
         targetCompatibility JavaVersion.VERSION_17
         sourceCompatibility JavaVersion.VERSION_17
         coreLibraryDesugaringEnabled true
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
     }
     lint {
         abortOnError true
@@ -152,6 +181,9 @@ aboutLibraries {
 }
 
 dependencies {
+    // nine-core: the Nine suite's UI (:core) and the look chosen in the phone's setup (:update).
+    implementation project(':core')
+    implementation project(':update')
     def cameraxVersion = '1.4.2'
     def glideVersion = '4.16.0'
     def guavaVersion = '33.4.8'

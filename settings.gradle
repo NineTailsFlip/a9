@@ -1,1 +1,15 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
 include ':app'
+
+// nine-core: the Nine suite's UI (:core) and the look chosen in the phone's setup (:update).
+include ':core'
+project(':core').projectDir = file('nine-core/core')
+include ':update'
+project(':update').projectDir = file('nine-core/update')

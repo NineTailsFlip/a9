@@ -32,6 +32,29 @@
         android:largeHeap="true"
         android:theme="@style/Theme.Aegis.Launch"
         tools:targetApi="tiramisu">
+
+        <!-- A9: the Settings app updates it (nine-core NineUpdates). -->
+        <meta-data android:name="nine.update.repo" android:value="NineTailsFlip/a9" />
+
+        <!-- A9's own screens, in the Nine look, on 9 keys. Aegis's screens stay for what A9 doesn't
+             redo: its settings (password, backups, import, export), the QR scanner. -->
+        <activity
+            android:name=".nine.CodesActivity"
+            android:exported="true"
+            android:label="${title}"
+            android:theme="@style/Theme.Nine">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".nine.UnlockActivity" android:exported="false" android:theme="@style/Theme.Nine" android:windowSoftInputMode="stateAlwaysVisible" />
+        <activity android:name=".nine.SetupActivity" android:exported="false" android:theme="@style/Theme.Nine" android:windowSoftInputMode="stateAlwaysVisible" />
+        <activity android:name=".nine.AddActivity" android:exported="false" android:theme="@style/Theme.Nine" />
+        <activity android:name=".nine.EntryActivity" android:exported="false" android:theme="@style/Theme.Nine" />
+        <activity android:name=".nine.PromptActivity" android:exported="false" android:theme="@style/Theme.Nine" android:windowSoftInputMode="stateAlwaysVisible" />
+        <activity android:name=".nine.A9SettingsActivity" android:exported="false" android:theme="@style/Theme.Nine" />
+
         <activity android:name=".ui.TransferEntriesActivity"
             android:label="@string/title_activity_transfer" />
         <activity
@@ -44,11 +67,6 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:label="${title}">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
